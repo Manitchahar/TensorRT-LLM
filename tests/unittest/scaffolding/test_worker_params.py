@@ -253,6 +253,19 @@ def test_native_generation_controller_preserves_explicit_default_overrides():
     assert omitted_params.n == 2
 
 
+def test_native_generation_controller_fills_explicit_none():
+    """Verify None means "not set", whether the caller passes it or assigns it."""
+    controller = NativeGenerationController(sampling_params={"temperature": 0.7, "stop": ["END"]})
+    ctor_none = GenerationTask(input_str="ctor", temperature=None, stop=None)
+    attr_none = GenerationTask.create_from_prompt("attr")
+    attr_none.temperature = None
+    attr_none.stop = None
+
+    for task in next(controller.process([ctor_none, attr_none])):
+        assert task.temperature == 0.7
+        assert task.stop == ["END"]
+
+
 def test_tot_final_answer_does_not_stop_at_think_tag():
     """The final answer comes after </think>, and its outputs copy back to the task."""
     controller = TOTController(NativeGenerationController(), max_depth=0)
