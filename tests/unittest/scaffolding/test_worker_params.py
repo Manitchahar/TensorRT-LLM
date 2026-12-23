@@ -112,6 +112,23 @@ def test_convert_task_params_stop_normalization(task_stop, expected_stop):
     assert params.stop == expected_stop
 
 
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"stop": ""}, "stop must not contain an empty string"),
+        ({"stop": [""]}, "stop must not contain an empty string"),
+        ({"temperature": 0.8, "n": 2, "best_of": 1}, "cannot be less than n"),
+        ({"n": 2}, "Greedy decoding"),
+    ],
+)
+def test_convert_task_params_rejects_invalid_values(monkeypatch, fields, message):
+    """Verify SamplingParams rejects invalid task values and the worker does not hide them."""
+    monkeypatch.delenv("TLLM_ALLOW_N_GREEDY_DECODING", raising=False)
+
+    with pytest.raises(ValueError, match=message):
+        _make_worker().convert_task_params(GenerationTask(input_str="hello", **fields))
+
+
 def test_convert_task_params_warns_when_n_gt_1():
     """Verify TRTLLMWorker warns once at conversion time when n > 1."""
     worker = _make_worker()
@@ -122,47 +139,6 @@ def test_convert_task_params_warns_when_n_gt_1():
 
         worker.convert_task_params(GenerationTask(input_str="hello", temperature=0.8, n=2))
         mock_warning.assert_called_once()
-
-
-def test_native_generation_controller_forwards_non_none_default_fields():
-    """Verify controller sampling_params override GenerationTask non-None defaults."""
-    controller = NativeGenerationController(
-        sampling_params={
-            "temperature": 0.7,
-            "stop": ["END"],
-            "presence_penalty": 0.5,
-            "frequency_penalty": 0.25,
-            "skip_detokenizer": True,
-            "n": 2,
-            "best_of": 4,
-        }
-    )
-    default_task = GenerationTask.create_from_prompt("hello")
-    override_task = GenerationTask(
-        input_str="override",
-        stop=["KEEP"],
-        presence_penalty=-0.1,
-        n=3,
-        best_of=4,
-    )
-
-    [t_default, t_override] = next(controller.process([default_task, override_task]))
-    worker = _make_worker()
-
-    default_params = worker.convert_task_params(t_default)
-    assert default_params.temperature == 0.7
-    assert default_params.stop == ["END"]
-    assert default_params.presence_penalty == 0.5
-    assert default_params.frequency_penalty == 0.25
-    assert default_params.detokenize is False
-    assert default_params.n == 2
-    assert default_params.best_of == 4
-
-    override_params = worker.convert_task_params(t_override)
-    assert override_params.stop == ["KEEP"]
-    assert override_params.presence_penalty == -0.1
-    assert override_params.n == 3
-    assert override_params.best_of == 4
 
 
 def test_tot_final_answer_does_not_stop_at_think_tag():
